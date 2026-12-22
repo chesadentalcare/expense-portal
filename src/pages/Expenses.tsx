@@ -110,9 +110,11 @@ type VendorRequest = {
 
 const genId = () => Math.random().toString(36).slice(2) + Date.now().toString(36)
 
-const reapplyErr = (err: unknown): string => {
+const reapplyErr = (err: unknown, isEdit = false): string => {
   if (axios.isAxiosError(err) && err.response?.status === 409) {
-    return 'This expense is no longer rejected — refresh to see its latest status.'
+    return isEdit
+      ? 'This expense was approved or rejected meanwhile — refresh to see its latest status.'
+      : 'This expense is no longer rejected — refresh to see its latest status.'
   }
   return describeUploadError(err)
 }
@@ -132,6 +134,14 @@ export default function Expenses() {
   const [tab, setTab] = useState<Tab>('all')
   const [showForm, setShowForm] = useState(false)
   const [reapplyId, setReapplyId] = useState<number | null>(null)
+  // 'reapply' = fix a rejected expense; 'edit' = change one still pending approval.
+  const [formMode, setFormMode] = useState<'reapply' | 'edit'>('reapply')
+  const isEdit = reapplyId != null && formMode === 'edit'
+  const targetEndpoint = () =>
+    reapplyId == null ? endpoints.expenses : isEdit ? endpoints.expenseEdit(reapplyId) : endpoints.expenseReapply(reapplyId)
+  // In edit mode the bills already on the expense stay on the server — only send new ones.
+  const newBillNames = (list: Upload[]) =>
+    list.filter((u) => u.status === 'done' && !(isEdit && u.existing)).map((u) => u.serverName).filter(Boolean) as string[]
   const [form, setForm] = useState({ ...emptyForm })
   const [uploads, setUploads] = useState<Upload[]>([])
   const uploadsRef = useRef<Upload[]>([])
@@ -322,7 +332,8 @@ export default function Expenses() {
     resetForm()
   }
 
-  const openReapply = (r: Expense) => {
+  const openReapply = (r: Expense, mode: 'reapply' | 'edit' = 'reapply') => {
+    setFormMode(mode)
     const payTo: PayTo =
       r.pay_to_type === 'employee' || r.pay_to_type === 'petty_cash' ? r.pay_to_type : 'vendor'
     setForm({
@@ -424,20 +435,20 @@ export default function Expenses() {
         fd.append('bill_description', form.remarks)
         fd.append('remarks', form.remarks)
 
-        const pettyPreUploaded = uploads.filter((u) => u.status === 'done').map((u) => u.serverName).filter(Boolean) as string[]
+        const pettyPreUploaded = newBillNames(uploads)
         if (pettyPreUploaded.length) fd.append('preUploadedBills', JSON.stringify(pettyPreUploaded))
 
         await api.post(
-          reapplyId ? endpoints.expenseReapply(reapplyId) : endpoints.expenses,
+          targetEndpoint(),
           fd,
           { headers: { 'Content-Type': 'multipart/form-data' } },
         )
-        setToast({ kind: 'ok', msg: reapplyId ? 'Resubmitted for approval' : 'Petty cash request submitted for approval' })
+        setToast({ kind: 'ok', msg: isEdit ? 'Expense updated — still waiting for approval' : reapplyId ? 'Resubmitted for approval' : 'Petty cash request submitted for approval' })
         setShowForm(false)
         resetForm()
         void load()
       } catch (err) {
-        setToast({ kind: 'err', msg: reapplyErr(err) })
+        setToast({ kind: 'err', msg: reapplyErr(err, isEdit) })
       } finally {
         setSubmitting(false)
       }
@@ -485,20 +496,20 @@ export default function Expenses() {
       fd.append('bill_description', form.remarks || '')
       fd.append('remarks', form.remarks || '')
 
-      const preUploaded = done.map((u) => u.serverName).filter(Boolean) as string[]
+      const preUploaded = newBillNames(done)
       if (preUploaded.length) fd.append('preUploadedBills', JSON.stringify(preUploaded))
 
       await api.post(
-        reapplyId ? endpoints.expenseReapply(reapplyId) : endpoints.expenses,
+        targetEndpoint(),
         fd,
         { headers: { 'Content-Type': 'multipart/form-data' } },
       )
-      setToast({ kind: 'ok', msg: reapplyId ? 'Resubmitted for approval' : 'Expense submitted for approval' })
+      setToast({ kind: 'ok', msg: isEdit ? 'Expense updated — still waiting for approval' : reapplyId ? 'Resubmitted for approval' : 'Expense submitted for approval' })
       setShowForm(false)
       resetForm()
       void load()
     } catch (err) {
-      setToast({ kind: 'err', msg: reapplyErr(err) })
+      setToast({ kind: 'err', msg: reapplyErr(err, isEdit) })
     } finally {
       setSubmitting(false)
     }
@@ -594,6 +605,7 @@ export default function Expenses() {
             </button>
           )}
 
+          {!u.existing && (
           <button
             type="button"
             onClick={() => removeFile(u.id)}
@@ -602,6 +614,7 @@ export default function Expenses() {
           >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" /></svg>
           </button>
+          )}
           <div className="truncate bg-white/95 px-1.5 py-1 text-[10px] text-slate-500">{u.name} · {fileSize(u.size)}</div>
         </div>
         )
@@ -819,6 +832,16 @@ export default function Expenses() {
                           <span className="text-slate-400">No bill</span>
                         )}
                       </div>
+                      {r.status === 'submitted' && (
+                        <button
+                          type="button"
+                          onClick={() => openReapply(r, 'edit')}
+                          className="mt-2.5 inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-3 py-1.5 text-[12px] font-semibold text-indigo-700 ring-1 ring-indigo-100 transition hover:bg-indigo-100 active:scale-95"
+                        >
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4 12.5-12.5z" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                          Edit
+                        </button>
+                      )}
                       {r.status === 'rejected' && (
                         <div className="mt-2.5 rounded-xl bg-rose-50 px-3 py-2.5 text-[12px] text-rose-700 ring-1 ring-rose-100">
                           <div className="flex items-start gap-2">
@@ -880,12 +903,16 @@ export default function Expenses() {
                 </span>
                 <div className="leading-tight">
                   <h3 className="text-base font-bold text-slate-900">
-                    {reapplyId
+                    {isEdit
+                      ? `Edit expense #${reapplyId}`
+                      : reapplyId
                       ? `Reapply expense #${reapplyId}`
                       : form.payTo === 'petty_cash' ? 'Petty Cash Request' : form.payTo === 'employee' ? 'New Reimbursement' : 'New Expense'}
                   </h3>
                   <p className="text-[12px] text-slate-500">
-                    {reapplyId
+                    {isEdit
+                      ? "Still pending approval — change details or add bills (attached bills can't be removed)"
+                      : reapplyId
                       ? 'Fix the issue and resubmit for approval'
                       : form.payTo === 'petty_cash' ? 'Request petty cash funding — sent for approval' : form.payTo === 'employee' ? 'Reimburse an employee — sent for approval' : 'Submit a bill for approval'}
                   </p>
@@ -1162,8 +1189,8 @@ export default function Expenses() {
                   {uploads.some((u) => u.status === 'uploading')
                     ? 'Uploading…'
                     : submitting
-                      ? (reapplyId ? 'Resubmitting…' : 'Submitting…')
-                      : (reapplyId ? 'Resubmit for Approval' : 'Submit for Approval')}
+                      ? (isEdit ? 'Saving…' : reapplyId ? 'Resubmitting…' : 'Submitting…')
+                      : (isEdit ? 'Save Changes' : reapplyId ? 'Resubmit for Approval' : 'Submit for Approval')}
                 </button>
               </div>
             </form>

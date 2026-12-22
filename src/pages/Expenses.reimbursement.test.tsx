@@ -210,3 +210,42 @@ describe('Expenses — reapply a rejected expense', () => {
     await waitFor(() => expect(screen.getByText(/no longer rejected/i)).toBeInTheDocument())
   })
 })
+
+const PENDING_EXPENSE = { ...REJECTED_EXPENSE, id: 88, status: 'submitted', anju_rejected_reason: null, reapply_count: 0 }
+
+describe('Expenses — edit an expense pending approval', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    ;(api.get as unknown as ReturnType<typeof vi.fn>).mockImplementation((url: string) => {
+      if (url === `${endpoints.expenses}/88`) {
+        return Promise.resolve({
+          data: { data: { ...PENDING_EXPENSE, bills: [{ bill_image_path: 'expense_portal/old.png', billImageUrl: '/uploads/expense_portal/old.png' }] } },
+        })
+      }
+      return Promise.resolve({ data: { data: [PENDING_EXPENSE], requests: [] } })
+    })
+    ;(api.post as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { success: true } })
+    localStorage.clear()
+  })
+
+  it('posts to the edit endpoint, keeps the existing bill without re-sending it, and hides its remove button', async () => {
+    const user = userEvent.setup()
+    render(<Expenses />)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Edit$/i })).toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: /^Edit$/i }))
+
+    await waitFor(() => expect(screen.getByText(/Edit expense #88/i)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(/1 file attached/i)).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: /Remove file/i })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Save Changes/i }))
+
+    await waitFor(() => expect(api.post).toHaveBeenCalled())
+    const call = (api.post as unknown as ReturnType<typeof vi.fn>).mock.calls.at(-1)!
+    expect(call[0]).toBe(endpoints.expenseEdit(88))
+    const fd = call[1] as FormData
+    expect(fd.get('vendor')).toBe('ACME Supplies')
+    expect(fd.get('preUploadedBills')).toBeNull()
+  })
+})

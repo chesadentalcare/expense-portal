@@ -24,4 +24,5 @@ export const endpoints = {
   vendorRequestUpdate: '/vendor-requests/update',
   expenses: '/production-expense',
   expenseReapply: (id: number | string) => `/production-expense/${id}/reapply`,
+  expenseEdit: (id: number | string) => `/production-expense/${id}/edit`,
 }
