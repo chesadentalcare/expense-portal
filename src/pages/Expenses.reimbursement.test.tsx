@@ -97,6 +97,18 @@ describe('Expenses — reimbursement submission', () => {
     expect(fd.get('employee_ref_id')).toBeNull()
   })
 
+  it('blocks a vendor expense submitted without a vendor', async () => {
+    const user = userEvent.setup()
+    render(<Expenses />)
+    await openForm(user)
+
+    await fillCommon(user)
+    await user.click(screen.getByRole('button', { name: /Submit for Approval/i }))
+
+    await waitFor(() => expect(screen.getByText(/vendor expense can't be submitted without one/i)).toBeInTheDocument())
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
   it('sends pay_to_type=petty_cash with amount and reason (no vendor, no employee) on the Petty Cash tab', async () => {
     const user = userEvent.setup()
     render(<Expenses />)

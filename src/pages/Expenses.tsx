@@ -448,6 +448,8 @@ export default function Expenses() {
     if (!form.amount || Number(form.amount) <= 0) return setToast({ kind: 'err', msg: 'Enter a valid amount' })
     if (!form.bill_date) return setToast({ kind: 'err', msg: 'Select the bill date' })
     if (form.payTo === 'employee' && !form.employee_ref_id) return setToast({ kind: 'err', msg: 'Select an employee to reimburse' })
+    if (form.payTo === 'vendor' && !(form.vendor && form.vendor_card_code))
+      return setToast({ kind: 'err', msg: "Select the vendor — a vendor expense can't be submitted without one" })
 
     const done = uploads.filter((u) => u.status === 'done')
     if (uploads.some((u) => u.status === 'uploading'))
@@ -983,7 +985,7 @@ export default function Expenses() {
                 </div>
                 {form.payTo === 'vendor' ? (
                 <div>
-                  <label className="mb-1.5 block text-[13px] font-semibold text-slate-700">Vendor</label>
+                  <label className="mb-1.5 block text-[13px] font-semibold text-slate-700">Vendor <span className="text-rose-500">*</span></label>
                   <SearchSelect
                     value={form.vendor}
                     placeholder="Search Ashva vendor"
